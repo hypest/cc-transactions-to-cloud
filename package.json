@@ -1,0 +1,25 @@
+{
+  "name": "family-finance-tracker",
+  "version": "1.0.0",
+  "description": "Cloud-based family finance tracker with Gmail integration",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && cd functions && npm install && cd ../web && npm install",
+    "deploy": "firebase deploy",
+    "deploy:functions": "firebase deploy --only functions",
+    "deploy:hosting": "firebase deploy --only hosting",
+    "emulators": "firebase emulators:start"
+  },
+  "keywords": [
+    "finance",
+    "gmail",
+    "transactions",
+    "firebase",
+    "pwa"
+  ],
+  "author": "",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "firebase-tools": "^13.0.0"
+  }
+}
