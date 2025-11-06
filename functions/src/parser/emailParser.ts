@@ -23,7 +23,7 @@ export async function parseEmailContent(
   try {
     // Get email body (plain text)
     const body = getEmailBody(email);
-    
+
     if (!body) {
       console.log('No email body found');
       return null;
@@ -50,11 +50,11 @@ export async function parseEmailContent(
  */
 function getEmailBody(email: gmail_v1.Schema$Message): string {
   let body = '';
-  
+
   if (email.payload?.parts) {
     const textPart = email.payload.parts.find(p => p.mimeType === 'text/plain');
     const htmlPart = email.payload.parts.find(p => p.mimeType === 'text/html');
-    
+
     if (textPart?.body?.data) {
       body = Buffer.from(textPart.body.data, 'base64').toString('utf-8');
     } else if (htmlPart?.body?.data) {
@@ -65,7 +65,7 @@ function getEmailBody(email: gmail_v1.Schema$Message): string {
   } else if (email.payload?.body?.data) {
     body = Buffer.from(email.payload.body.data, 'base64').toString('utf-8');
   }
-  
+
   return body;
 }
 
@@ -96,7 +96,7 @@ function parseEurobankEmail(emailBody: string): ParsedTransaction | null {
   );
 
   const matches = [...emailBody.matchAll(transactionRegex)];
-  
+
   if (matches.length === 0) {
     console.log('No Eurobank transactions found in email');
     return null;
@@ -104,7 +104,7 @@ function parseEurobankEmail(emailBody: string): ParsedTransaction | null {
 
   // Get the first transaction (you could aggregate multiple if needed)
   const match = matches[0];
-  
+
   if (!match.groups) {
     return null;
   }
@@ -115,9 +115,9 @@ function parseEurobankEmail(emailBody: string): ParsedTransaction | null {
   const normalizedAmount = amount
     .replace(new RegExp('\\' + numberFormatGroup, 'g'), '')
     .replace(new RegExp('\\' + numberFormatDecimal), '.');
-  
+
   let parsedAmount = parseFloat(normalizedAmount);
-  
+
   // If transaction type is DEBIT (ΠΙΣΤΩΣΗ - credit to account), it represents money coming back
   // For spending tracking, we want purchases (ΧΡΕΩΣΗ) to be positive amounts
   if (transactionType === TRANSACTION_TYPES.DEBIT) {
