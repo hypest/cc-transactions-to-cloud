@@ -132,15 +132,52 @@ firebase init
 
 ## Step 4: Configure Environment Variables
 
-### 4.1 Cloud Functions Environment
+### 4.1 Production Secrets (Google Cloud Secret Manager)
 
-Create `functions/.env` file:
+For production, we'll use Google Cloud Secret Manager to securely store API keys and credentials. This keeps secrets out of your codebase and provides encryption and access control.
+
+**Set up secrets for Cloud Functions:**
+
+```bash
+# Make sure you're in the project root directory
+cd /path/to/cc-transactions-to-cloud
+
+# Set OpenAI API key
+firebase functions:secrets:set OPENAI_API_KEY
+# When prompted, paste your OpenAI API key (starts with sk-...)
+
+# Set Gmail OAuth credentials
+firebase functions:secrets:set GMAIL_CLIENT_ID
+# When prompted, paste your Gmail OAuth Client ID
+
+firebase functions:secrets:set GMAIL_CLIENT_SECRET
+# When prompted, paste your Gmail OAuth Client Secret
+```
+
+**Verify secrets are set:**
+
+```bash
+firebase functions:secrets:access OPENAI_API_KEY
+firebase functions:secrets:access GMAIL_CLIENT_ID
+firebase functions:secrets:access GMAIL_CLIENT_SECRET
+```
+
+**Important Notes:**
+- ✅ Secrets are encrypted and stored in Google Cloud
+- ✅ Automatically available to Cloud Functions via `process.env`
+- ✅ Never stored in your git repository
+- ✅ Can be updated anytime with the same commands
+- ✅ Free tier: First 6 secret versions per month are free
+
+### 4.2 Local Development Environment (Optional)
+
+For local testing with Firebase emulators, create a local `.env` file:
 
 ```bash
 cp functions/.env.example functions/.env
 ```
 
-Edit `functions/.env` and add:
+Edit `functions/.env` and add (for development only):
 
 ```
 OPENAI_API_KEY=sk-your-actual-openai-api-key
@@ -149,7 +186,11 @@ GMAIL_CLIENT_SECRET=your-gmail-client-secret
 FIREBASE_PROJECT_ID=your-firebase-project-id
 ```
 
-### 4.2 Web App Environment
+**⚠️ Important:** This file is gitignored and should NEVER be committed to your repository!
+
+### 4.3 Web App Environment
+
+The web app needs your Firebase configuration. These values are **not sensitive** - they're meant to be public and will be visible in your deployed website's JavaScript bundle.
 
 Create `web/.env` file:
 
@@ -157,7 +198,7 @@ Create `web/.env` file:
 cp web/.env.example web/.env
 ```
 
-Edit `web/.env` and add your Firebase config:
+Edit `web/.env` and add your Firebase config (from Step 2.4):
 
 ```
 VITE_FIREBASE_API_KEY=your-api-key
@@ -167,6 +208,12 @@ VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
 VITE_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
 VITE_FIREBASE_APP_ID=your-app-id
 ```
+
+**Note about Firebase Web API Keys:**
+- These API keys are designed to be public (they'll be in your frontend bundle)
+- Security comes from Firestore security rules, not hiding the API key
+- Anyone visiting your website can see these values in the browser's network tab
+- They're different from server-side secrets like OpenAI API keys
 
 ## Step 5: Initialize Default Categories
 
@@ -188,7 +235,16 @@ Or, you can deploy functions first and call the initialization function (see bel
 
 ## Step 6: Deploy to Firebase
 
-### 6.1 Build the Web App
+### 6.1 Grant Functions Access to Secrets
+
+Before deploying, ensure your Cloud Functions have permission to access the secrets:
+
+```bash
+# This happens automatically when you deploy, but you can verify with:
+firebase functions:secrets:access OPENAI_API_KEY --test
+```
+
+### 6.2 Build the Web App
 
 ```bash
 cd web
@@ -196,7 +252,7 @@ npm run build
 cd ..
 ```
 
-### 6.2 Deploy Everything
+### 6.3 Deploy Everything
 
 ```bash
 # Deploy all (functions, firestore rules, hosting)
@@ -208,7 +264,12 @@ firebase deploy --only firestore
 firebase deploy --only hosting
 ```
 
-### 6.3 Note Your URLs
+**Note:** When deploying functions, Firebase automatically:
+- ✅ Injects secrets as environment variables
+- ✅ Sets up IAM permissions for Secret Manager access
+- ✅ Encrypts secrets in transit and at rest
+
+### 6.4 Note Your URLs
 
 After deployment, Firebase will show:
 - **Hosting URL**: `https://your-project.firebaseapp.com`
@@ -301,17 +362,74 @@ firebase deploy --only functions
 
 ### OpenAI API Errors
 
-- Verify API key is correct in `functions/.env`
+- Verify API key is set in Secret Manager: `firebase functions:secrets:access OPENAI_API_KEY`
+- For local development, check `functions/.env` has the correct key
 - Check you have credits in your OpenAI account
 - Review usage at https://platform.openai.com/usage
 
+### Secret Manager Errors
+
+```bash
+# If you get "secret not found" errors
+firebase functions:secrets:set OPENAI_API_KEY
+
+# If you need to update a secret
+firebase functions:secrets:set OPENAI_API_KEY --force
+
+# List all secrets
+gcloud secrets list --project=your-project-id
+
+# View secret versions
+firebase functions:secrets:access OPENAI_API_KEY --version=latest
+```
+
+## Security Best Practices
+
+### Managing Secrets
+
+**✅ DO:**
+- Use Google Cloud Secret Manager for production secrets
+- Keep `.env` files local (they're gitignored)
+- Rotate API keys periodically
+- Use different API keys for development and production
+- Review Secret Manager access logs in Google Cloud Console
+
+**❌ DON'T:**
+- Commit `.env` files to git
+- Share API keys in chat/email
+- Use production keys in development
+- Store secrets in Firebase Realtime Database or Firestore
+- Hardcode secrets in your source code
+
+### Rotating Secrets
+
+To update a secret (e.g., if an API key is compromised):
+
+```bash
+# Update the secret
+firebase functions:secrets:set OPENAI_API_KEY --force
+
+# Redeploy functions to use the new secret
+firebase deploy --only functions
+```
+
+### Monitoring Costs
+
+Secret Manager costs (as of 2025):
+- First 6 secret versions per month: Free
+- Additional versions: $0.06 per version per month
+- Secret access operations: First 10,000 per month free
+
+Monitor at: [Google Cloud Console → Secret Manager](https://console.cloud.google.com/security/secret-manager)
+
 ## Next Steps
 
-1. **Customize Email Parsing**: Add your bank-specific email patterns
+1. **Customize Email Parsing**: Add your bank-specific email patterns (see Eurobank example in `emailParser.ts`)
 2. **Add More Categories**: Create custom categories in Firestore
 3. **Set Up Budget Tracking**: Extend the app with budget features
 4. **Configure Notifications**: Set up alerts for large transactions
 5. **Add Family Members**: Extend with multi-user support
+6. **Set Up CI/CD**: Use GitHub Actions for automated deployment (secrets go in GitHub Secrets)
 
 ## Support
 
