@@ -34,7 +34,7 @@ async function categorizeWithAI(
   description: string,
   amount: number
 ): Promise<AICategorizationResult> {
-  
+
   // Build the prompt with available categories
   const categoriesString = DEFAULT_CATEGORIES
     .map(cat => `- ${cat.name}: ${cat.keywords.join(', ')}`)

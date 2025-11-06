@@ -67,7 +67,7 @@ export async function processEmailsForUser(userId: string): Promise<number> {
   // Build query to get credit card transaction emails
   // You can customize this query based on your credit card email patterns
   let query = 'subject:(transaction OR charge OR purchase) from:(alerts OR notifications)';
-  
+
   // Only get emails after last sync
   if (syncStatus?.lastSyncDate) {
     const lastSyncTimestamp = Math.floor(syncStatus.lastSyncDate.toDate().getTime() / 1000);
@@ -173,7 +173,7 @@ export async function processEmailsForUser(userId: string): Promise<number> {
 
   } catch (error) {
     console.error(`Error fetching emails for user ${userId}:`, error);
-    
+
     // Log error in sync status
     await syncStatusRef.set({
       userId,

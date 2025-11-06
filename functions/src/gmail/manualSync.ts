@@ -8,7 +8,7 @@ export async function manualTriggerEmailSync(userId: string): Promise<{ success:
   try {
     console.log(`Manual sync triggered for user: ${userId}`);
     const processedCount = await processEmailsForUser(userId);
-    
+
     return {
       success: true,
       processedCount,

@@ -92,12 +92,12 @@ export const onTransactionCreated = functions.firestore
   .onCreate(async (snap, context) => {
     const transaction = snap.data();
     console.log('New transaction created:', context.params.transactionId);
-    
+
     // You can add additional logic here, such as:
     // - Sending notifications for large transactions
     // - Updating monthly spending totals
     // - Detecting recurring transactions
-    
+
     return null;
   });
 

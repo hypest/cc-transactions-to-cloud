@@ -1,42 +1,36 @@
 import { gmail_v1 } from 'googleapis';
 import { ParsedTransaction } from '../types/transaction';
-import { parseISO, isValid, format } from 'date-fns';
 
 /**
- * Parse email content to extract transaction information
- * This is a generic parser - you'll need to customize this based on your
- * specific credit card email format when you provide examples
+ * Configuration for Eurobank email parsing
+ * Based on the existing cc-transactions-to-google-sheets project
+ */
+const LOCALE = 'el-GR'; // Greek locale for number formatting
+
+// Transaction type constants
+const TRANSACTION_TYPES = {
+  CREDIT: 'ΧΡΕΩΣΗ',  // Debit from account (purchase)
+  DEBIT: 'ΠΙΣΤΩΣΗ',  // Credit to account (refund/payment)
+};
+
+/**
+ * Parse email content to extract Eurobank transaction information
+ * Supports multiple credit cards identified by last 4 digits
  */
 export async function parseEmailContent(
   email: gmail_v1.Schema$Message
 ): Promise<ParsedTransaction | null> {
   try {
-    // Get email subject and body
-    const headers = email.payload?.headers || [];
-    const subject = headers.find(h => h.name?.toLowerCase() === 'subject')?.value || '';
+    // Get email body (plain text)
+    const body = getEmailBody(email);
     
-    // Get email body (try plain text first, then HTML)
-    let body = '';
-    if (email.payload?.parts) {
-      const textPart = email.payload.parts.find(p => p.mimeType === 'text/plain');
-      const htmlPart = email.payload.parts.find(p => p.mimeType === 'text/html');
-      
-      if (textPart?.body?.data) {
-        body = Buffer.from(textPart.body.data, 'base64').toString('utf-8');
-      } else if (htmlPart?.body?.data) {
-        body = Buffer.from(htmlPart.body.data, 'base64').toString('utf-8');
-        // Strip HTML tags for simpler parsing
-        body = body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-      }
-    } else if (email.payload?.body?.data) {
-      body = Buffer.from(email.payload.body.data, 'base64').toString('utf-8');
+    if (!body) {
+      console.log('No email body found');
+      return null;
     }
 
-    const fullText = `${subject}\n${body}`;
-
-    // Extract transaction details using regex patterns
-    // These are generic patterns - customize based on your credit card format
-    const transaction = extractTransactionFromText(fullText);
+    // Parse Eurobank email format
+    const transaction = parseEurobankEmail(body);
 
     if (transaction) {
       return transaction;
@@ -52,129 +46,120 @@ export async function parseEmailContent(
 }
 
 /**
- * Extract transaction details from text using regex patterns
- * TODO: Customize these patterns based on your specific credit card email format
+ * Get plain text body from Gmail message
  */
-function extractTransactionFromText(text: string): ParsedTransaction | null {
-  // Remove extra whitespace
-  const cleanText = text.replace(/\s+/g, ' ').trim();
-
-  // Pattern examples (these are generic - you'll need to adjust):
+function getEmailBody(email: gmail_v1.Schema$Message): string {
+  let body = '';
   
-  // Amount patterns: $123.45, USD 123.45, 123.45 USD
-  const amountPatterns = [
-    /\$\s*(\d+(?:,\d{3})*(?:\.\d{2})?)/,
-    /(?:USD|usd)\s*(\d+(?:,\d{3})*(?:\.\d{2})?)/,
-    /(\d+(?:,\d{3})*(?:\.\d{2})?)\s*(?:USD|usd)/,
-  ];
-
-  // Merchant patterns (look for "at", "from", "merchant:", etc.)
-  const merchantPatterns = [
-    /(?:at|from|merchant:?)\s+([A-Z][A-Za-z0-9\s&'-]+?)(?:\s+on|\s+for|\s+\$|\.)/i,
-    /transaction\s+at\s+([A-Z][A-Za-z0-9\s&'-]+?)(?:\s+on|\s+for|\s+\$|\.)/i,
-    /purchase\s+(?:at|from)\s+([A-Z][A-Za-z0-9\s&'-]+?)(?:\s+on|\s+for|\s+\$|\.)/i,
-  ];
-
-  // Date patterns: MM/DD/YYYY, YYYY-MM-DD, Month DD, YYYY
-  const datePatterns = [
-    /(\d{1,2}\/\d{1,2}\/\d{2,4})/,
-    /(\d{4}-\d{2}-\d{2})/,
-    /((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4})/i,
-  ];
-
-  let amount: number | null = null;
-  let merchant: string | null = null;
-  let date: string | null = null;
-
-  // Extract amount
-  for (const pattern of amountPatterns) {
-    const match = cleanText.match(pattern);
-    if (match) {
-      amount = parseFloat(match[1].replace(/,/g, ''));
-      break;
+  if (email.payload?.parts) {
+    const textPart = email.payload.parts.find(p => p.mimeType === 'text/plain');
+    const htmlPart = email.payload.parts.find(p => p.mimeType === 'text/html');
+    
+    if (textPart?.body?.data) {
+      body = Buffer.from(textPart.body.data, 'base64').toString('utf-8');
+    } else if (htmlPart?.body?.data) {
+      body = Buffer.from(htmlPart.body.data, 'base64').toString('utf-8');
+      // Strip HTML tags
+      body = body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
     }
+  } else if (email.payload?.body?.data) {
+    body = Buffer.from(email.payload.body.data, 'base64').toString('utf-8');
   }
+  
+  return body;
+}
 
-  // Extract merchant
-  for (const pattern of merchantPatterns) {
-    const match = cleanText.match(pattern);
-    if (match) {
-      merchant = match[1].trim();
-      // Clean up merchant name
-      merchant = merchant.replace(/\s+/g, ' ').substring(0, 100);
-      break;
-    }
-  }
+/**
+ * Parse Eurobank credit card transaction email
+ * 
+ * Email format example:
+ * Σύνολο Κινήσεων Κάρτας **1234
+ * ΧΡΕΩΣΗ 50,00 Ημ/νία: 01/01/2024 Αιτιολογία: MERCHANT NAME Έξοδα Συναλλάγματος: 0,00 Έξοδα Ανάληψης Μετρητών: 0,00
+ * ΠΙΣΤΩΣΗ 1.600,00 Ημ/νία: 03/05/2025 Αιτιολογία: ΠΛ. ΚΑΡΤΑΣ WEB/EUROP Έξοδα Συναλλάγματος: 0,00 Έξοδα Ανάληψης Μετρητών: 0,00
+ */
+function parseEurobankEmail(emailBody: string): ParsedTransaction | null {
+  // Initialize number format separators for Greek locale
+  const example = 12345.6;
+  const formatter = new Intl.NumberFormat(LOCALE);
+  const parts = formatter.formatToParts(example);
+  const numberFormatGroup = parts.find(p => p.type === 'group')?.value || ',';
+  const numberFormatDecimal = parts.find(p => p.type === 'decimal')?.value || '.';
 
-  // Extract date
-  for (const pattern of datePatterns) {
-    const match = cleanText.match(pattern);
-    if (match) {
-      const parsedDate = parseDate(match[1]);
-      if (parsedDate) {
-        date = parsedDate;
-        break;
-      }
-    }
-  }
+  // Regex to extract transactions
+  // Matches: ΧΡΕΩΣΗ/ΠΙΣΤΩΣΗ amount Ημ/νία: date Αιτιολογία: description Έξοδα...
+  const transactionRegex = new RegExp(
+    `(?<transactionType>${TRANSACTION_TYPES.CREDIT}|${TRANSACTION_TYPES.DEBIT})\\s` +
+    `(?<amount>[\\d,\\.]+)\\sΗμ\\/νία:\\s(?<date>\\d{2}\\/\\d{2}\\/\\d{4})\\s` +
+    `Αιτιολογία:\\s(?<description>.+?)\\sΈξοδα[\\s\\n]+?Συναλλάγματος:\\s` +
+    `(?<forexFees>[\\d,\\.]+)\\sΈξοδα\\sΑνάληψης\\sΜετρητών:\\s(?<cashWithdrawalFees>[\\d,\\.]+)`,
+    'g'
+  );
 
-  // If we couldn't extract all required fields, return null
-  if (!amount || !merchant || !date) {
-    console.log('Missing required fields:', { amount, merchant, date });
+  const matches = [...emailBody.matchAll(transactionRegex)];
+  
+  if (matches.length === 0) {
+    console.log('No Eurobank transactions found in email');
     return null;
   }
 
+  // Get the first transaction (you could aggregate multiple if needed)
+  const match = matches[0];
+  
+  if (!match.groups) {
+    return null;
+  }
+
+  const { transactionType, amount, date, description } = match.groups;
+
+  // Parse amount using locale-aware number parsing
+  const normalizedAmount = amount
+    .replace(new RegExp('\\' + numberFormatGroup, 'g'), '')
+    .replace(new RegExp('\\' + numberFormatDecimal), '.');
+  
+  let parsedAmount = parseFloat(normalizedAmount);
+  
+  // If transaction type is DEBIT (ΠΙΣΤΩΣΗ - credit to account), it represents money coming back
+  // For spending tracking, we want purchases (ΧΡΕΩΣΗ) to be positive amounts
+  if (transactionType === TRANSACTION_TYPES.DEBIT) {
+    parsedAmount = -parsedAmount;
+  }
+
+  // Parse date from DD/MM/YYYY to YYYY-MM-DD
+  const dateParts = date.split('/');
+  const isoDate = `${dateParts[2]}-${dateParts[1]}-${dateParts[0]}`;
+
+  console.log(`Parsed Eurobank transaction: ${description} - €${parsedAmount.toFixed(2)} on ${isoDate}`);
+
   return {
-    date,
-    merchant,
-    amount,
-    description: cleanText.substring(0, 500), // Store first 500 chars as description
+    date: isoDate,
+    merchant: description.trim(),
+    amount: Math.abs(parsedAmount), // Store absolute value
+    description: description.trim(),
   };
 }
 
 /**
- * Parse various date formats to ISO date string (YYYY-MM-DD)
+ * Extract card identifier from email (last 4 digits)
+ * 
+ * You can use this to identify which card the transaction belongs to:
+ * 
+ * const cardPattern = /Σύνολο Κινήσεων Κάρτας \*\*(\d{4})/;
+ * const cardMatch = emailBody.match(cardPattern);
+ * const lastFourDigits = cardMatch ? cardMatch[1] : null;
+ * 
+ * Then map lastFourDigits to specific card names in your user config
  */
-function parseDate(dateStr: string): string | null {
-  try {
-    // Try different date formats
-    const formats = [
-      'MM/dd/yyyy',
-      'M/d/yyyy',
-      'yyyy-MM-dd',
-      'MMM dd, yyyy',
-      'MMMM dd, yyyy',
-    ];
-
-    let parsedDate: Date | null = null;
-
-    // Try ISO format first
-    parsedDate = parseISO(dateStr);
-    if (isValid(parsedDate)) {
-      return format(parsedDate, 'yyyy-MM-dd');
-    }
-
-    // If no format worked, use current date as fallback
-    console.warn(`Could not parse date: ${dateStr}, using current date`);
-    return format(new Date(), 'yyyy-MM-dd');
-
-  } catch (error) {
-    console.error('Error parsing date:', error);
-    return format(new Date(), 'yyyy-MM-dd');
-  }
+export function extractCardIdentifier(emailBody: string): string | null {
+  const cardPattern = /Σύνολο Κινήσεων Κάρτας \*\*(\d{4})/;
+  const cardMatch = emailBody.match(cardPattern);
+  return cardMatch ? cardMatch[1] : null;
 }
 
 /**
- * TODO: Add custom parsers for specific credit card providers
- * Example structure for provider-specific parsers:
+ * TODO: For future enhancements, you can:
+ * 
+ * 1. Support multiple transactions per email by iterating through all matches
+ * 2. Extract forex fees and cash withdrawal fees if needed
+ * 3. Add support for other banks' email formats
+ * 4. Detect refunds vs purchases based on transaction type
  */
-
-// export function parseChaseEmail(text: string): ParsedTransaction | null {
-//   // Chase-specific parsing logic
-// }
-
-// export function parseCitiEmail(text: string): ParsedTransaction | null {
-//   // Citi-specific parsing logic
-// }
-
-// Add more as needed...

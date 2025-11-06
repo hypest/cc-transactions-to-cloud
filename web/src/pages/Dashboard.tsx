@@ -69,8 +69,7 @@ export default function Dashboard() {
       setSyncSuccess('');
       const result = await syncEmails();
       setSyncSuccess(
-        `Successfully synced ${result.processedCount} new transaction${
-          result.processedCount !== 1 ? 's' : ''
+        `Successfully synced ${result.processedCount} new transaction${result.processedCount !== 1 ? 's' : ''
         }`
       );
     } catch (error) {
